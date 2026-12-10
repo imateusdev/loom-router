@@ -269,6 +269,20 @@ pub const PRESETS: &[Preset] = &[
         "https://api.orcarouter.ai/v1",
         PromptCacheSupport::Unavailable
     ),
+    // Nodecode (Foresight Labs, https://nodecode.ai/zero-data-retention):
+    // OpenAI-compatible inference API with automatic KV prefix caching
+    // (verified via prompt_tokens_details.cached_tokens on back-to-back calls).
+    // Uses standard OpenAI reasoning_effort, so family stays `OpenAi`. Models
+    // are discovered on `/v1/models` and enriched via `models.dev` under the
+    // matching `nodecode` id, so no seed list is needed.
+    preset!(
+        "nodecode",
+        "Nodecode",
+        ProviderProtocol::OpenAI,
+        ProviderFamily::OpenAi,
+        "https://api.nodecode.ai/v1",
+        PromptCacheSupport::Automatic
+    ),
     preset!(
         "anthropic",
         "Anthropic",
@@ -363,7 +377,7 @@ pub fn prompt_cache_support(provider: &Provider) -> PromptCacheSupport {
         Some("openrouter.ai") => PromptCacheSupport::Hybrid,
         Some(
             "api.deepseek.com" | "api.kimi.com" | "api.moonshot.ai" | "api.moonshot.cn"
-            | "api.groq.com" | "api.z.ai",
+            | "api.groq.com" | "api.z.ai" | "api.nodecode.ai",
         ) => PromptCacheSupport::Automatic,
         Some("api.anthropic.com") => PromptCacheSupport::ExplicitTtl,
         _ => PromptCacheSupport::Unavailable,
@@ -489,6 +503,7 @@ mod tests {
             ("minimax", Unavailable),
             ("minimax-cn", Unavailable),
             ("orcarouter", Unavailable),
+            ("nodecode", Automatic),
             ("anthropic", ExplicitTtl),
             ("opencode-zen", ExplicitTtl),
             ("opencode-go", ExplicitTtl),
@@ -515,6 +530,7 @@ mod tests {
         for (url, expected) in [
             ("https://api.groq.com/openai/v1", Automatic),
             ("https://api.z.ai/api/paas/v4", Automatic),
+            ("https://api.nodecode.ai/v1", Automatic),
             ("https://openrouter.ai/api/v1", Hybrid),
         ] {
             let mut provider = Provider::from_preset(template);
