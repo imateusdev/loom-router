@@ -168,15 +168,11 @@ impl StreamTranslator {
         if self.upstream == UpstreamKind::Responses {
             return Vec::new();
         }
+        // close_all_and_complete already ended a Chat Completions stream with
+        // its own `[DONE]`; the proxy still calls finalize() when the upstream
+        // closes, and answering again sent clients a second `[DONE]`.
         if self.completed {
-            return match self.downstream {
-                DownstreamKind::ChatCompletions => vec![OutFrame {
-                    event: None,
-                    data: Value::Null,
-                    done_marker: true,
-                }],
-                DownstreamKind::Responses => Vec::new(),
-            };
+            return Vec::new();
         }
         self.close_all_and_complete()
     }

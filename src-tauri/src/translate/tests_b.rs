@@ -459,6 +459,52 @@ fn anthropic_stream_text_produces_chat_chunks() {
     assert!(end.iter().any(|f| f.done_marker));
 }
 
+/// The Chat Completions downstream the translator really serves (an
+/// Anthropic upstream; chat-to-chat is a byte pass-through). Its stream ends
+/// in message_stop and then an upstream close, and the client must see one
+/// finish chunk, one usage chunk and one `[DONE]`, not a `[DONE]` per signal.
+#[test]
+fn anthropic_to_chat_stream_ends_once_with_usage() {
+    let mut t = StreamTranslator::new(
+        UpstreamKind::Anthropic,
+        DownstreamKind::ChatCompletions,
+        "m",
+    );
+    let mut frames = t.push_event(
+        Some("message_start"),
+        r#"{"type":"message_start","message":{"usage":{"input_tokens":5}}}"#,
+    );
+    frames.extend(t.push_event(
+        Some("content_block_start"),
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text"}}"#,
+    ));
+    frames.extend(t.push_event(
+        Some("content_block_delta"),
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}"#,
+    ));
+    frames.extend(t.push_event(
+        Some("message_delta"),
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}"#,
+    ));
+    frames.extend(t.push_event(Some("message_stop"), r#"{"type":"message_stop"}"#));
+    // The proxy calls finalize() once more when the upstream connection ends.
+    frames.extend(t.finalize());
+
+    let done_markers = frames.iter().filter(|f| f.done_marker).count();
+    assert_eq!(done_markers, 1, "one [DONE] per stream");
+    let finishes = frames
+        .iter()
+        .filter(|f| f.data["choices"][0]["finish_reason"] == "stop")
+        .count();
+    assert_eq!(finishes, 1);
+    let usage = frames
+        .iter()
+        .find(|f| f.data["usage"].is_object())
+        .expect("usage chunk");
+    assert_eq!(usage.data["usage"]["prompt_tokens"], 5);
+    assert_eq!(usage.data["usage"]["completion_tokens"], 2);
+}
+
 #[test]
 fn anthropic_json_to_chat() {
     let msg = json!({
