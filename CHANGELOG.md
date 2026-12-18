@@ -2,6 +2,49 @@
 
 Written for the person installing the build. Internal churn is left out.
 
+## 0.2.20
+
+### Added
+
+- **Nodecode preset.** Nodecode (Cyber v1) is now in the provider list next to
+  the others: pick it, paste a key from nodecode.ai, and its models are
+  discovered on their own. Its prompt caching is automatic, so context that
+  repeats between turns is billed at the cached rate.
+
+### Fixed
+
+- **Codex shows token usage for OpenAI-style providers.** Providers that
+  report usage the standard OpenAI way, at the very end of a streamed answer
+  (OpenAI itself, NotHoly and other compatible gateways), reached Codex with
+  zero tokens on every turn: its context meter stayed empty and the Overview
+  dashboard recorded nothing for those requests. LoomRouter now waits for
+  that last piece before closing the answer. A provider that finishes without
+  ever sending it still gets its answer closed after a few seconds, instead
+  of leaving Codex waiting.
+
+- **Web search in recent Codex desktop builds works through LoomRouter.**
+  Newer Codex desktop versions search the web through a route LoomRouter
+  answered with "not found". It is now passed on to Codex's own backend,
+  with your login.
+
+- **The model list matches your Codex desktop app.** With both the desktop
+  app and a separately installed `codex` on the machine, LoomRouter could
+  build the model list with the older of the two, so the picker did not
+  match the app you were using. The desktop's own CLI now comes first,
+  including the new package layout on macOS, and on Windows an older desktop
+  copy is used if the newest one is broken. Setting `CODEX_BIN` still picks a
+  specific CLI.
+
+- **Long Codex sessions no longer lose earlier context silently.** When
+  LoomRouter no longer had the earlier turns of a conversation (after a
+  restart, or once its history cache was full), it forwarded only the newest
+  message and the model answered without the rest. It now tells Codex the
+  history is gone, and Codex sends the full conversation again.
+
+- **Chat clients get a single end-of-stream marker.** Streamed answers from
+  Claude Code or Anthropic models, in the Chat Completions format that
+  OpenCode and similar clients use, ended with `[DONE]` twice.
+
 ## 0.2.19
 
 ### Fixed
