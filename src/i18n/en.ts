@@ -108,6 +108,7 @@ const en = {
     validationFailed: 'Key validation failed',
     saveAnyway: 'Save anyway',
     discoverFailed: 'Could not fetch models',
+    enableFailed: 'Could not enable {{model}}',
     noProviders: 'No providers yet. Add one to get started.',
     noModels: 'No models yet. Fetch the live catalog to pick models.',
     contextKnown: 'Context window published to Codex for this model.',
@@ -372,6 +373,7 @@ const en = {
     providerHintMinimaxCn:
       'Same MiniMax models on the China platform. A Global key will not work here.',
     providerHintOrcarouter: 'Multi-provider OpenAI-compatible gateway at provider cost; one key covers 200+ models.',
+    providerHintNodecode: 'Zero-data-retention inference API for Cyber v1 with automatic prefix caching.',
     providerKeyLink: 'Get an API key',
     providerKeyLinkFailed: 'The provider page could not be opened. You can keep setting up in this window.',
     providerAdvanced: 'Advanced: custom endpoint',

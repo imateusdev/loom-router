@@ -376,16 +376,53 @@ fn chat_stream_text_produces_responses_events() {
     assert!(events.contains(&"response.completed".to_string()));
 }
 
+/// Pins the OpenAI `include_usage` ordering: the completion waits past
+/// finish_reason for the trailing usage chunk, fires once with real usage,
+/// and later frames cannot complete the response a second time.
+#[test]
+fn chat_stream_completes_once_on_trailing_usage_chunk() {
+    let completions = |frames: &[OutFrame]| {
+        frames
+            .iter()
+            .filter(|f| f.event.as_deref() == Some("response.completed"))
+            .count()
+    };
+    let mut t = StreamTranslator::new(UpstreamKind::OpenAiChat, DownstreamKind::Responses, "m");
+    t.push_event(
+        None,
+        r#"{"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}"#,
+    );
+    let at_finish = t.push_event(None, r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#);
+    assert_eq!(completions(&at_finish), 0, "completed before usage arrived");
+
+    let usage_chunk =
+        r#"{"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}"#;
+    let at_usage = t.push_event(None, usage_chunk);
+    assert_eq!(completions(&at_usage), 1);
+    let completed = at_usage
+        .iter()
+        .find(|f| f.event.as_deref() == Some("response.completed"))
+        .unwrap();
+    assert_eq!(completed.data["response"]["usage"]["input_tokens"], 7);
+    assert_eq!(completed.data["response"]["usage"]["output_tokens"], 3);
+
+    assert_eq!(completions(&t.push_event(None, usage_chunk)), 0);
+    assert_eq!(completions(&t.push_event(None, "[DONE]")), 0);
+    assert_eq!(completions(&t.finalize()), 0);
+}
+
 #[test]
 fn chat_stream_tool_call_accumulates_arguments() {
     let mut t = StreamTranslator::new(UpstreamKind::OpenAiChat, DownstreamKind::Responses, "m");
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"run","arguments":""}}]},"finish_reason":null}]}"#);
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":"}}]},"finish_reason":null}]}"#);
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]},"finish_reason":null}]}"#);
-    let done = t.push_event(
+    let mut done = t.push_event(
         None,
         r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
     );
+    // No usage was reported, so the closing frames wait for [DONE].
+    done.extend(t.push_event(None, "[DONE]"));
     let args_done = done
         .iter()
         .find(|f| f.event.as_deref() == Some("response.function_call_arguments.done"))
@@ -420,6 +457,52 @@ fn anthropic_stream_text_produces_chat_chunks() {
         .any(|f| f.data["choices"][0]["delta"]["content"] == "hi"));
     let end = t.push_event(Some("message_stop"), r#"{"type":"message_stop"}"#);
     assert!(end.iter().any(|f| f.done_marker));
+}
+
+/// The Chat Completions downstream the translator really serves (an
+/// Anthropic upstream; chat-to-chat is a byte pass-through). Its stream ends
+/// in message_stop and then an upstream close, and the client must see one
+/// finish chunk, one usage chunk and one `[DONE]`, not a `[DONE]` per signal.
+#[test]
+fn anthropic_to_chat_stream_ends_once_with_usage() {
+    let mut t = StreamTranslator::new(
+        UpstreamKind::Anthropic,
+        DownstreamKind::ChatCompletions,
+        "m",
+    );
+    let mut frames = t.push_event(
+        Some("message_start"),
+        r#"{"type":"message_start","message":{"usage":{"input_tokens":5}}}"#,
+    );
+    frames.extend(t.push_event(
+        Some("content_block_start"),
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text"}}"#,
+    ));
+    frames.extend(t.push_event(
+        Some("content_block_delta"),
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}"#,
+    ));
+    frames.extend(t.push_event(
+        Some("message_delta"),
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}"#,
+    ));
+    frames.extend(t.push_event(Some("message_stop"), r#"{"type":"message_stop"}"#));
+    // The proxy calls finalize() once more when the upstream connection ends.
+    frames.extend(t.finalize());
+
+    let done_markers = frames.iter().filter(|f| f.done_marker).count();
+    assert_eq!(done_markers, 1, "one [DONE] per stream");
+    let finishes = frames
+        .iter()
+        .filter(|f| f.data["choices"][0]["finish_reason"] == "stop")
+        .count();
+    assert_eq!(finishes, 1);
+    let usage = frames
+        .iter()
+        .find(|f| f.data["usage"].is_object())
+        .expect("usage chunk");
+    assert_eq!(usage.data["usage"]["prompt_tokens"], 5);
+    assert_eq!(usage.data["usage"]["completion_tokens"], 2);
 }
 
 #[test]

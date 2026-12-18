@@ -541,10 +541,9 @@ pub fn remove(config: Option<&AppConfig>) -> anyhow::Result<()> {
         write_config_atomic(&cfg_path, &restored)?;
     }
     remove_patch_state();
-    for path in [merged_catalog_path()] {
-        if path.exists() {
-            std::fs::remove_file(path)?;
-        }
+    let catalog = merged_catalog_path();
+    if catalog.exists() {
+        std::fs::remove_file(catalog)?;
     }
     Ok(())
 }

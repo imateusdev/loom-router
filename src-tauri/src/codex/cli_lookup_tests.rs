@@ -121,3 +121,113 @@ fn cache_reset_picks_up_a_newly_available_cli() {
         Some("loom-router-test-codex")
     );
 }
+
+#[test]
+fn tooling_compat_desktop_selection_keeps_the_explicit_override() {
+    let _guard = super::codex_home_guard();
+    let _restore = RestoreEnv::new("CODEX_BIN");
+    std::env::set_var("CODEX_BIN", "explicit-codex");
+    assert_eq!(
+        super::resolve_codex_bin_with(|| panic!("override must win")),
+        Some("explicit-codex".into())
+    );
+    std::env::remove_var("CODEX_BIN");
+    assert_eq!(
+        super::resolve_codex_bin_with(|| Some("desktop-codex".into())),
+        Some("desktop-codex".into())
+    );
+}
+
+#[test]
+fn tooling_compat_package_metadata_accepts_unix_and_windows_entrypoints() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("bin")).unwrap();
+    for entrypoint in ["bin/codex", "bin/codex.exe"] {
+        let bin = root.path().join(entrypoint);
+        std::fs::write(&bin, "fixture").unwrap();
+        std::fs::write(
+            root.path().join("codex-package.json"),
+            serde_json::json!({
+                "layoutVersion": 1, "entrypoint": entrypoint,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(super::bundled_package_entrypoint(root.path()), Some(bin));
+    }
+}
+
+#[test]
+fn tooling_compat_package_metadata_rejects_missing_and_escaping_paths() {
+    let root = tempfile::tempdir().unwrap();
+    for entrypoint in [
+        "",
+        "/bin/sh",
+        "../codex",
+        "bin/../../codex",
+        "C:/codex.exe",
+        "..\\codex.exe",
+        "bin/missing",
+    ] {
+        std::fs::write(
+            root.path().join("codex-package.json"),
+            serde_json::json!({
+                "layoutVersion": 1, "entrypoint": entrypoint,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            super::bundled_package_entrypoint(root.path()),
+            None,
+            "{entrypoint}"
+        );
+    }
+    std::fs::write(root.path().join("codex-package.json"), "invalid").unwrap();
+    assert_eq!(super::bundled_package_entrypoint(root.path()), None);
+}
+
+#[test]
+fn tooling_compat_desktop_cli_falls_back_to_an_older_package_that_runs() {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+    let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+    let packages = || {
+        vec![
+            (at(10), PathBuf::from("old/codex.exe")),
+            (at(30), PathBuf::from("newest/codex.exe")),
+            (at(20), PathBuf::from("middle/codex.exe")),
+        ]
+    };
+
+    assert_eq!(
+        super::newest_runnable(packages(), |_| true),
+        Some(PathBuf::from("newest/codex.exe"))
+    );
+    // A broken newest package must not hide a working older one.
+    assert_eq!(
+        super::newest_runnable(packages(), |p: &Path| !p.starts_with("newest")),
+        Some(PathBuf::from("middle/codex.exe"))
+    );
+    // None at all lets resolution continue to PATH.
+    assert_eq!(super::newest_runnable(packages(), |_| false), None);
+}
+
+// why: creating symlinks needs elevated rights on Windows, and the escape this
+// guards against is a Unix app bundle; CI exercises it on Linux.
+#[cfg(unix)]
+#[test]
+fn tooling_compat_package_metadata_rejects_a_symlink_out_of_the_package() {
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("codex");
+    std::fs::write(&target, "fixture").unwrap();
+    let package = tempfile::tempdir().unwrap();
+    std::fs::create_dir(package.path().join("bin")).unwrap();
+    std::os::unix::fs::symlink(&target, package.path().join("bin/codex")).unwrap();
+    std::fs::write(
+        package.path().join("codex-package.json"),
+        serde_json::json!({"layoutVersion": 1, "entrypoint": "bin/codex"}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(super::bundled_package_entrypoint(package.path()), None);
+}

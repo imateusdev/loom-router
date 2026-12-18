@@ -972,10 +972,12 @@ fn streamed_tool_search_call_skips_the_string_argument_frames() {
     let mut t = StreamTranslator::new(UpstreamKind::OpenAiChat, DownstreamKind::Responses, "m");
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"search-1","function":{"name":"tool_search","arguments":""}}]},"finish_reason":null}]}"#);
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"query\":\"grafana\"}"}}]},"finish_reason":null}]}"#);
-    let done = t.push_event(
+    let mut done = t.push_event(
         None,
         r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
     );
+    // No usage was reported, so the closing frames wait for [DONE].
+    done.extend(t.push_event(None, "[DONE]"));
     // arguments is a JSON object on this item type, so the string-typed
     // function_call_arguments.* frames must not be emitted for it.
     assert!(!done
@@ -1032,6 +1034,8 @@ fn streamed_freeform_tool_call_comes_back_as_custom_tool_call() {
         None,
         r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
     ));
+    // No usage was reported, so the closing frames wait for [DONE].
+    done.extend(t.push_event(None, "[DONE]"));
 
     // Wrapper deltas are buffered, not streamed: the client would see the
     // raw patch in the closing frames, so no partial JSON may leak.
