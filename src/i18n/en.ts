@@ -373,6 +373,7 @@ const en = {
     providerHintMinimaxCn:
       'Same MiniMax models on the China platform. A Global key will not work here.',
     providerHintOrcarouter: 'Multi-provider OpenAI-compatible gateway at provider cost; one key covers 200+ models.',
+    providerHintNodecode: 'Zero-data-retention inference API for Cyber v1 with automatic prefix caching.',
     providerKeyLink: 'Get an API key',
     providerKeyLinkFailed: 'The provider page could not be opened. You can keep setting up in this window.',
     providerAdvanced: 'Advanced: custom endpoint',

@@ -147,6 +147,7 @@ describe('provider tabs', () => {
 
   it.each([
     ['deepseek', 'DeepSeek', 'Automatic by provider'],
+    ['nodecode', 'Nodecode', 'Automatic by provider'],
     ['mistral', 'Mistral AI', 'No documented cache control'],
     ['claude-code', 'Claude Code', 'Managed by Claude Code'],
   ])('explains the native cache contract for %s', async (id, name, expected) => {

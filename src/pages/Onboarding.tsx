@@ -55,6 +55,7 @@ const KEY_URLS: Record<string, string> = {
   minimax: 'https://platform.minimax.io/console/access',
   'minimax-cn': 'https://platform.minimaxi.com/console/access?tab=api-keys',
   orcarouter: 'https://www.orcarouter.ai/register',
+  nodecode: 'https://nodecode.ai/account/keys',
 }
 
 type OnboardingKey = keyof Strings['onboarding']
@@ -74,6 +75,7 @@ const PRESET_HINTS: Record<string, OnboardingKey> = {
   minimax: 'providerHintMinimax',
   'minimax-cn': 'providerHintMinimaxCn',
   orcarouter: 'providerHintOrcarouter',
+  nodecode: 'providerHintNodecode',
 }
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
