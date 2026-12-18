@@ -382,10 +382,12 @@ fn chat_stream_tool_call_accumulates_arguments() {
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"run","arguments":""}}]},"finish_reason":null}]}"#);
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":"}}]},"finish_reason":null}]}"#);
     t.push_event(None, r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]},"finish_reason":null}]}"#);
-    let done = t.push_event(
+    let mut done = t.push_event(
         None,
         r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
     );
+    // No usage was reported, so the closing frames wait for [DONE].
+    done.extend(t.push_event(None, "[DONE]"));
     let args_done = done
         .iter()
         .find(|f| f.event.as_deref() == Some("response.function_call_arguments.done"))

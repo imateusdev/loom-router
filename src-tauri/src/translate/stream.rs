@@ -271,6 +271,12 @@ impl StreamTranslator {
             .and_then(Value::as_array)
             .and_then(|c| c.first())
         else {
+            // OpenAI's `include_usage` contract delivers usage in a trailing
+            // chunk with empty `choices`, after the finish_reason chunk. The
+            // completion held back at finish_reason is released here.
+            if self.finish_reason.is_some() && self.usage.is_some() {
+                out.extend(self.close_all_and_complete());
+            }
             return out;
         };
         let delta = choice.get("delta").cloned().unwrap_or(json!({}));
@@ -311,6 +317,12 @@ impl StreamTranslator {
         }
         if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
             self.finish_reason = Some(reason.to_string());
+        }
+        // Completing at finish_reason would emit `usage: null` for every
+        // upstream that sends usage in a separate trailing chunk (the OpenAI
+        // standard). Hold the completion until usage is known; `[DONE]` or an
+        // upstream close still finalizes when no usage chunk ever comes.
+        if self.finish_reason.is_some() && self.usage.is_some() {
             out.extend(self.close_all_and_complete());
         }
         out

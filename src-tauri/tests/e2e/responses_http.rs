@@ -102,6 +102,93 @@ async fn responses_stream_end_to_end() {
     );
 }
 
+/// Stream a Responses request through the proxy against an upstream that
+/// answers with `sse`, and return the downstream body.
+async fn stream_responses_against(sse: &'static str) -> String {
+    let upstream_app = Router::new().route(
+        "/v1/chat/completions",
+        post(move || async move { ([("content-type", "text/event-stream")], sse) }),
+    );
+    let upstream_url = spawn(upstream_app).await;
+    let mut providers = BTreeMap::new();
+    providers.insert(
+        "test".to_string(),
+        provider(
+            "test",
+            "Test",
+            ProviderProtocol::OpenAI,
+            format!("{upstream_url}/v1"),
+            "sk-test",
+            "m",
+            None,
+        ),
+    );
+    let config = AppConfig {
+        port: 0,
+        providers,
+        ..AppConfig::default()
+    };
+    let proxy_url = spawn_proxy(config).await;
+    let resp = reqwest::Client::new()
+        .post(format!("{proxy_url}/v1/responses"))
+        .header("x-loomrouter-token", proxy::local_token())
+        .json(&serde_json::json!({"model": "test/m", "input": "hi", "stream": true}))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    resp.text().await.unwrap()
+}
+
+/// The OpenAI `include_usage` contract (also NotHoly and other OpenAI-shaped
+/// gateways) sends usage in a trailing chunk with empty `choices`, after the
+/// finish_reason chunk. Completing at finish_reason used to hand Codex
+/// `usage: null`, which also blanked the dashboard's token counts.
+#[tokio::test]
+async fn responses_stream_keeps_usage_sent_after_finish_reason() {
+    let body = stream_responses_against(concat!(
+        "data: {\"id\":\"c1\",\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"c1\",\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"c1\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: {\"id\":\"c1\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6,\"prompt_tokens_details\":{\"cached_tokens\":3}}}\n\n",
+        "data: [DONE]\n\n",
+    ))
+    .await;
+
+    assert_eq!(
+        body.matches("event: response.completed").count(),
+        1,
+        "expected one completion:\n{body}"
+    );
+    assert!(
+        body.contains("\"input_tokens\":4"),
+        "missing usage:\n{body}"
+    );
+    assert!(
+        !body.contains("\"usage\":null"),
+        "usage was dropped:\n{body}"
+    );
+}
+
+/// Holding the completion for usage must not hang a stream whose upstream
+/// never reports usage: `[DONE]` still closes it, once.
+#[tokio::test]
+async fn responses_stream_completes_on_done_without_usage() {
+    let body = stream_responses_against(concat!(
+        "data: {\"id\":\"c1\",\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"c1\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n",
+    ))
+    .await;
+
+    assert_eq!(
+        body.matches("event: response.completed").count(),
+        1,
+        "expected one completion:\n{body}"
+    );
+    assert!(body.contains("\"Hello\""), "missing text:\n{body}");
+}
+
 #[tokio::test]
 async fn responses_non_stream_end_to_end() {
     let upstream_app = Router::new().route(
