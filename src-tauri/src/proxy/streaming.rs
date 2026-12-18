@@ -10,6 +10,31 @@ pub(super) type WsTranslatorConfig = (
     std::collections::BTreeSet<String>,
 );
 
+/// How long to wait, once an OpenAI Chat upstream has finished the turn
+/// without usage, for the trailing usage chunk, `[DONE]` or the connection
+/// close. Real providers send those within milliseconds; this only bounds an
+/// upstream that goes silent while keeping the connection open, which would
+/// otherwise leave the client waiting for a completion that never comes.
+const USAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Next upstream chunk, or `None` (treated as end of stream) when the
+/// translator is holding a completion for usage and the grace period runs out.
+async fn next_upstream_chunk(
+    bytes: &mut futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>>,
+    awaiting_usage: bool,
+) -> Option<Result<Bytes, reqwest::Error>> {
+    if !awaiting_usage {
+        return bytes.next().await;
+    }
+    match tokio::time::timeout(USAGE_GRACE, bytes.next()).await {
+        Ok(next) => next,
+        Err(_) => {
+            tracing::debug!("upstream sent no usage after finish_reason; completing without it");
+            None
+        }
+    }
+}
+
 pub(super) fn ws_translator_config(
     provider: &Provider,
     upstream_model: &str,
@@ -80,7 +105,11 @@ pub(super) fn sse_values_stream(
                 }
                 return None;
             }
-            match st.bytes.next().await {
+            let awaiting_usage = st
+                .translator
+                .as_ref()
+                .is_some_and(StreamTranslator::awaiting_usage);
+            match next_upstream_chunk(&mut st.bytes, awaiting_usage).await {
                 Some(Ok(chunk)) => {
                     for ev in st.parser.push(&chunk) {
                         if let Some(t) = st.translator.as_mut() {
@@ -230,7 +259,8 @@ pub(super) fn translate_byte_stream(
                 }
                 return None;
             }
-            match st.bytes.next().await {
+            let awaiting_usage = st.translator.awaiting_usage();
+            match next_upstream_chunk(&mut st.bytes, awaiting_usage).await {
                 Some(Ok(chunk)) => {
                     for ev in st.parser.push(&chunk) {
                         for f in st.translator.push_event(ev.event.as_deref(), &ev.data) {
