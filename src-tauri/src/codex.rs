@@ -442,14 +442,14 @@ fn login_shell_lookup() -> Option<String> {
 
 /// The Codex desktop app ships a full CLI under
 /// `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe` (Windows).
-/// Use the most recently modified executable package.
+/// Use the most recently modified package that actually runs.
 #[cfg(windows)]
 fn bundled_desktop_cli() -> Option<String> {
     let bin_root = dirs::data_local_dir()?
         .join("OpenAI")
         .join("Codex")
         .join("bin");
-    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut packages = Vec::new();
     for entry in std::fs::read_dir(bin_root).ok()?.flatten() {
         let exe = entry.path().join("codex.exe");
         if !exe.exists() {
@@ -459,15 +459,26 @@ fn bundled_desktop_cli() -> Option<String> {
             .metadata()
             .and_then(|metadata| metadata.modified())
             .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        if newest
-            .as_ref()
-            .map(|(time, _)| mtime > *time)
-            .unwrap_or(true)
-        {
-            newest = Some((mtime, exe));
-        }
+        packages.push((mtime, exe));
     }
-    newest.and_then(|(_, path)| runs(&path).then(|| path.to_string_lossy().to_string()))
+    newest_runnable(packages, runs).map(|path| path.to_string_lossy().to_string())
+}
+
+/// The newest candidate that runs. The desktop app keeps older hash folders
+/// next to the current one, so a broken or half-updated newest package must
+/// fall back to an older working one before giving up on the desktop CLI.
+// why: only Windows keeps several versioned packages side by side, but the
+// selection is plain logic, so tests exercise it on every OS.
+#[cfg(any(windows, test))]
+fn newest_runnable(
+    mut candidates: Vec<(std::time::SystemTime, PathBuf)>,
+    runs: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    candidates.sort_by_key(|(mtime, _)| std::cmp::Reverse(*mtime));
+    candidates
+        .into_iter()
+        .map(|(_, path)| path)
+        .find(|path| runs(path))
 }
 
 /// The Codex desktop app ships a CLI inside the ChatGPT app bundle on macOS.
@@ -532,7 +543,14 @@ fn bundled_package_entrypoint(package: &Path) -> Option<PathBuf> {
         return None;
     }
     let candidate = package.join(relative);
-    candidate.is_file().then_some(candidate)
+    if !candidate.is_file() {
+        return None;
+    }
+    // The textual checks cannot see a symlink inside the package that points
+    // elsewhere, so the resolved target must still live under the package.
+    let real = std::fs::canonicalize(&candidate).ok()?;
+    let root = std::fs::canonicalize(package).ok()?;
+    real.starts_with(root).then_some(candidate)
 }
 
 /// Desktop-app-style CLI installation on Linux: check `$XDG_DATA_HOME/codex/`

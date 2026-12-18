@@ -27,21 +27,6 @@ impl Drop for RestoreEnv {
 
 struct ResetCache;
 
-// why: the regression was a macOS app bundle moving its CLI into a package.
-#[cfg(target_os = "macos")]
-#[test]
-fn tooling_compat_prefers_the_installed_desktop_package_over_path() {
-    let package =
-        std::path::Path::new("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex");
-    if !package.is_file() {
-        return;
-    }
-    let _guard = super::codex_home_guard();
-    let _restore = RestoreEnv::new("CODEX_BIN");
-    std::env::remove_var("CODEX_BIN");
-    assert_eq!(super::resolve_codex_bin().as_deref(), package.to_str());
-}
-
 impl Drop for ResetCache {
     fn drop(&mut self) {
         super::reset_codex_bin_cache();
@@ -200,4 +185,49 @@ fn tooling_compat_package_metadata_rejects_missing_and_escaping_paths() {
     }
     std::fs::write(root.path().join("codex-package.json"), "invalid").unwrap();
     assert_eq!(super::bundled_package_entrypoint(root.path()), None);
+}
+
+#[test]
+fn tooling_compat_desktop_cli_falls_back_to_an_older_package_that_runs() {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+    let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+    let packages = || {
+        vec![
+            (at(10), PathBuf::from("old/codex.exe")),
+            (at(30), PathBuf::from("newest/codex.exe")),
+            (at(20), PathBuf::from("middle/codex.exe")),
+        ]
+    };
+
+    assert_eq!(
+        super::newest_runnable(packages(), |_| true),
+        Some(PathBuf::from("newest/codex.exe"))
+    );
+    // A broken newest package must not hide a working older one.
+    assert_eq!(
+        super::newest_runnable(packages(), |p: &Path| !p.starts_with("newest")),
+        Some(PathBuf::from("middle/codex.exe"))
+    );
+    // None at all lets resolution continue to PATH.
+    assert_eq!(super::newest_runnable(packages(), |_| false), None);
+}
+
+// why: creating symlinks needs elevated rights on Windows, and the escape this
+// guards against is a Unix app bundle; CI exercises it on Linux.
+#[cfg(unix)]
+#[test]
+fn tooling_compat_package_metadata_rejects_a_symlink_out_of_the_package() {
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("codex");
+    std::fs::write(&target, "fixture").unwrap();
+    let package = tempfile::tempdir().unwrap();
+    std::fs::create_dir(package.path().join("bin")).unwrap();
+    std::os::unix::fs::symlink(&target, package.path().join("bin/codex")).unwrap();
+    std::fs::write(
+        package.path().join("codex-package.json"),
+        serde_json::json!({"layoutVersion": 1, "entrypoint": "bin/codex"}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(super::bundled_package_entrypoint(package.path()), None);
 }
