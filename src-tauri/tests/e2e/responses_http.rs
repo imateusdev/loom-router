@@ -105,10 +105,16 @@ async fn responses_stream_end_to_end() {
 /// Stream a Responses request through the proxy against an upstream that
 /// answers with `sse`, and return the downstream body.
 async fn stream_responses_against(sse: &'static str) -> String {
-    let upstream_app = Router::new().route(
+    stream_responses_via(Router::new().route(
         "/v1/chat/completions",
         post(move || async move { ([("content-type", "text/event-stream")], sse) }),
-    );
+    ))
+    .await
+}
+
+/// Same as [`stream_responses_against`], for upstreams that need a custom
+/// handler (for example one that never closes its stream).
+async fn stream_responses_via(upstream_app: Router) -> String {
     let upstream_url = spawn(upstream_app).await;
     let mut providers = BTreeMap::new();
     providers.insert(
@@ -180,6 +186,45 @@ async fn responses_stream_completes_on_done_without_usage() {
         "data: [DONE]\n\n",
     ))
     .await;
+
+    assert_eq!(
+        body.matches("event: response.completed").count(),
+        1,
+        "expected one completion:\n{body}"
+    );
+    assert!(body.contains("\"Hello\""), "missing text:\n{body}");
+}
+
+/// An upstream that finishes the turn and then goes silent with the
+/// connection open (no usage, no `[DONE]`, no close) must not leave Codex
+/// waiting forever: the held completion is released after the grace period.
+#[tokio::test]
+async fn responses_stream_completes_when_upstream_stalls_after_finish() {
+    let upstream_app = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            let frames = futures::stream::iter([
+                Ok::<_, std::io::Error>(axum::body::Bytes::from_static(
+                    b"data: {\"id\":\"c1\",\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n",
+                )),
+                Ok(axum::body::Bytes::from_static(
+                    b"data: {\"id\":\"c1\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                )),
+            ]);
+            let stalled = futures::StreamExt::chain(frames, futures::stream::pending());
+            (
+                [("content-type", "text/event-stream")],
+                axum::body::Body::from_stream(stalled),
+            )
+        }),
+    );
+
+    let body = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        stream_responses_via(upstream_app),
+    )
+    .await
+    .expect("stream never completed after the upstream stalled");
 
     assert_eq!(
         body.matches("event: response.completed").count(),

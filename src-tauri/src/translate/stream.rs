@@ -177,6 +177,17 @@ impl StreamTranslator {
         self.close_all_and_complete()
     }
 
+    /// An OpenAI Chat upstream finished the turn but has not reported usage
+    /// yet, so the completion is being held for a trailing usage chunk. The
+    /// proxy bounds that wait, since nothing obliges an upstream to send
+    /// usage or `[DONE]` before closing.
+    pub fn awaiting_usage(&self) -> bool {
+        self.upstream == UpstreamKind::OpenAiChat
+            && !self.completed
+            && self.finish_reason.is_some()
+            && self.usage.is_none()
+    }
+
     /// Pass through one native Responses event, restoring only the custom
     /// tools that were function-wrapped for upstream compatibility.
     fn push_responses_event(&mut self, event_name: &str, chunk: &Value) -> Vec<OutFrame> {
