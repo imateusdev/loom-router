@@ -112,7 +112,10 @@ jobs:
             dmg_label: ""
             updater_suffix: ""
             updater_label: ""
-          - platform: macos-14
+          # macos-15 rather than macos-latest: GitHub retired the macos-14 runner
+          # (the v0.2.20 release job was refused outright), and pinning the same
+          # macOS generation as the Intel build below keeps both DMGs built alike.
+          - platform: macos-15
             label: macOS Apple Silicon (arm64)
             dmg_label: macOS Apple Silicon DMG (arm64)
             updater_suffix: _aarch64.app.tar.gz
