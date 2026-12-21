@@ -283,6 +283,21 @@ pub const PRESETS: &[Preset] = &[
         "https://api.nodecode.ai/v1",
         PromptCacheSupport::Automatic
     ),
+    // NotHoly: abliterated open-weight models (GLM, DeepSeek, Kimi, Qwen)
+    // behind an OpenAI-compatible API. Its cache is automatic: a repeated
+    // prefix came back as prompt_tokens_details.cached_tokens with no
+    // cache_control markers. reasoning_effort takes off/low/high/max, which
+    // the default OpenAI mapping (medium -> high, xhigh -> max) already fits.
+    // models.dev has no `notholy` entry, so context windows come from the
+    // provider's own /v1/models `context_length`, and no seed list is needed.
+    preset!(
+        "notholy",
+        "NotHoly",
+        ProviderProtocol::OpenAI,
+        ProviderFamily::OpenAi,
+        "https://api.notholy.com/v1",
+        PromptCacheSupport::Automatic
+    ),
     preset!(
         "anthropic",
         "Anthropic",
@@ -377,7 +392,7 @@ pub fn prompt_cache_support(provider: &Provider) -> PromptCacheSupport {
         Some("openrouter.ai") => PromptCacheSupport::Hybrid,
         Some(
             "api.deepseek.com" | "api.kimi.com" | "api.moonshot.ai" | "api.moonshot.cn"
-            | "api.groq.com" | "api.z.ai" | "api.nodecode.ai",
+            | "api.groq.com" | "api.z.ai" | "api.nodecode.ai" | "api.notholy.com",
         ) => PromptCacheSupport::Automatic,
         Some("api.anthropic.com") => PromptCacheSupport::ExplicitTtl,
         _ => PromptCacheSupport::Unavailable,
@@ -504,6 +519,7 @@ mod tests {
             ("minimax-cn", Unavailable),
             ("orcarouter", Unavailable),
             ("nodecode", Automatic),
+            ("notholy", Automatic),
             ("anthropic", ExplicitTtl),
             ("opencode-zen", ExplicitTtl),
             ("opencode-go", ExplicitTtl),
@@ -531,6 +547,7 @@ mod tests {
             ("https://api.groq.com/openai/v1", Automatic),
             ("https://api.z.ai/api/paas/v4", Automatic),
             ("https://api.nodecode.ai/v1", Automatic),
+            ("https://api.notholy.com/v1", Automatic),
             ("https://openrouter.ai/api/v1", Hybrid),
         ] {
             let mut provider = Provider::from_preset(template);
