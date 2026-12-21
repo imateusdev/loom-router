@@ -2,6 +2,17 @@
 
 Written for the person installing the build. Internal churn is left out.
 
+## 0.2.21
+
+### Added
+
+- **NotHoly preset.** NotHoly is now in the provider list: pick it, paste a
+  key from your NotHoly console, and its models (abliterated builds of GLM,
+  DeepSeek, Kimi and Qwen, with fewer refusals) are discovered on their own,
+  each with its full 1M context window. Prompt caching is automatic, so
+  context that repeats between turns is billed at the cached rate. It used to
+  need a custom endpoint.
+
 ## 0.2.20
 
 ### Added
