@@ -83,6 +83,59 @@ impl AppState {
         Ok(true)
     }
 
+    /// The Codex desktop app re-serializes config.toml and drops our `# END`
+    /// marker. Startup and config changes re-apply anyway, but a rewrite while
+    /// LoomRouter stayed open kept the integration panel warning until the
+    /// user pressed Apply. Re-applying runs config_patch's ownership recovery,
+    /// which keeps every table that is not ours.
+    pub async fn repair_orphaned_codex_block(&self) {
+        match self
+            .repair_orphaned_codex_block_with(codex::managed_block_needs_repair, |config, port| {
+                codex::apply(&config, port)
+            })
+            .await
+        {
+            Ok(true) => tracing::info!(
+                "Codex integration re-applied after an external rewrite dropped its END marker"
+            ),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("repairing the Codex integration block failed: {e}"),
+        }
+    }
+
+    pub(super) async fn repair_orphaned_codex_block_with<O, F>(
+        &self,
+        needs_repair: O,
+        regenerate: F,
+    ) -> anyhow::Result<bool>
+    where
+        O: FnOnce() -> bool + Send + 'static,
+        F: FnOnce(AppConfig, u16) -> anyhow::Result<()> + Send + 'static,
+    {
+        let cfg = self.config.read().await.clone();
+        // A disabled integration is the user's choice: its leftover marker is
+        // theirs to clean up, never ours to re-apply.
+        if !cfg.codex_integration {
+            return Ok(false);
+        }
+        let port = cfg.port;
+        // Both the file read and apply's `codex debug models` stay off the
+        // async executor, like every other apply call site.
+        let repaired = tokio::task::spawn_blocking(move || -> anyhow::Result<bool> {
+            if !needs_repair() {
+                return Ok(false);
+            }
+            regenerate(cfg, port)?;
+            Ok(true)
+        })
+        .await??;
+        if repaired {
+            self.invalidate_native_slugs_cache().await;
+            codex::invalidate_merged_catalog_validation();
+        }
+        Ok(repaired)
+    }
+
     /// Poll Codex's live model list without rewriting the integration when
     /// it has not changed. New native models can ship while LoomRouter stays
     /// open, so startup-only repair leaves the picker behind the release.
@@ -105,6 +158,8 @@ impl AppState {
     /// update re-applies Codex and captures its native models as part of that
     /// write, so probing native models again would duplicate the same work.
     pub async fn refresh_all_model_catalogs(&self) {
+        // The panel is not always open to trigger the status-time repair.
+        self.repair_orphaned_codex_block().await;
         if !self.refresh_enabled_provider_model_catalogs().await {
             self.refresh_codex_integration_if_changed().await;
         }
@@ -534,6 +589,9 @@ impl AppState {
     }
 
     pub async fn codex_status(&self) -> codex::CodexStatus {
+        // Repair before reporting, so the panel shows the fixed state instead
+        // of a warning the next refresh would have cleared anyway.
+        self.repair_orphaned_codex_block().await;
         let cfg = self.config.read().await.clone();
         // `codex::status` probes the CLI with a blocking `codex --version`;
         // keep it off the async executor (it runs on every screen open).

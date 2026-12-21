@@ -841,6 +841,15 @@ fn recover_orphan_managed_block(raw: &str, nl: &str) -> anyhow::Result<String> {
     Ok(strip_legacy_install(&without_marker))
 }
 
+/// Whether `raw` lost our END marker to an external rewrite *and* the
+/// ownership recovery above can put the block back. Re-applying is safe
+/// exactly when the strip succeeds, so this asks the strip itself rather
+/// than a second opinion; an ambiguous orphan stays a manual fix, which also
+/// keeps an automatic repair from retrying a rewrite it can never perform.
+pub fn orphaned_block_recoverable(raw: &str) -> bool {
+    raw.contains(BEGIN_MARK) && !raw.contains(END_MARK) && strip_managed_block(raw).is_ok()
+}
+
 /// Root keys the integration owns. The managed block re-declares all of
 /// them, so any copy left outside the markers is a duplicate key in the
 /// making.

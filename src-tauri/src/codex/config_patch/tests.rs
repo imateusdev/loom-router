@@ -565,3 +565,66 @@ fn set_multi_agent_rewrites_each_key_not_whatever_shares_its_prefix() {
     assert_eq!(raw.matches("multi_agent_v2 = ").count(), 1, "no duplicate");
     assert!(raw.contains("memories = true"), "neighbours untouched");
 }
+
+/// The shape the Codex desktop app (26.1212 on Windows) left behind: it
+/// re-serialized config.toml, kept our BEGIN comment, dropped the END one and
+/// appended its own marketplace and MCP tables after our provider table.
+const CODEX_APP_REWRITE: &str = "approval_policy = \"never\"\n\
+model = \"gpt-6.1-sol\"\n\
+notify = [\"codex-computer-use.exe\", \"turn-ended\"]\n\
+# BEGIN loom-router-managed\n\
+model_provider = \"loomrouter\"\n\
+openai_base_url = \"http://127.0.0.1:4180/v1\"\n\
+model_catalog_json = \"C:/Users/u/.codex/loom-router/merged-models.json\"\n\
+\n\
+[model_providers.loomrouter]\n\
+name = \"OpenAI\"\n\
+base_url = \"http://127.0.0.1:4180/v1\"\n\
+wire_api = \"responses\"\n\
+requires_openai_auth = true\n\
+supports_websockets = true\n\
+http_headers = { \"x-loomrouter-token\" = \"t\", \"Authorization\" = \"Bearer t\" }\n\
+\n\
+[marketplaces.openai-bundled]\n\
+source_type = \"local\"\n\
+\n\
+[mcp_servers.context7]\n\
+command = \"cmd\"\n\
+args = [\"/c\", \"npx\", \"-y\", \"@upstash/context7-mcp\"]\n\
+\n\
+[mcp_servers.context7.env]\n\
+CONTEXT7_API_KEY = \"k\"\n";
+
+#[test]
+fn a_codex_app_rewrite_is_flagged_as_recoverable() {
+    assert!(orphaned_block_recoverable(CODEX_APP_REWRITE));
+    // Recovery keeps every table the app wrote and only drops ours.
+    let stripped = strip_managed_block(CODEX_APP_REWRITE).unwrap();
+    assert!(!stripped.contains("[model_providers.loomrouter]"));
+    assert!(!stripped.contains("model_provider"));
+    for kept in [
+        "[marketplaces.openai-bundled]",
+        "[mcp_servers.context7]",
+        "[mcp_servers.context7.env]",
+        "CONTEXT7_API_KEY = \"k\"",
+        "model = \"gpt-6.1-sol\"",
+    ] {
+        assert!(stripped.contains(kept), "lost {kept}");
+    }
+    toml::from_str::<toml::Value>(&stripped).unwrap();
+}
+
+#[test]
+fn only_an_orphan_with_our_content_needs_repair() {
+    // Intact block: nothing to repair.
+    let intact =
+        format!("model = \"x\"\n{BEGIN_MARK}\nmodel_provider = \"loomrouter\"\n{END_MARK}\n");
+    assert!(!orphaned_block_recoverable(&intact));
+    // No block at all.
+    assert!(!orphaned_block_recoverable("model = \"x\"\n"));
+    // A stray BEGIN with nothing of ours behind it stays a manual fix, the
+    // same refusal apply would give, so an automatic repair cannot loop on it.
+    assert!(!orphaned_block_recoverable(
+        "model = \"gpt-5\"\n# BEGIN loom-router-managed\nopenai_base_url = \"x\"\n[profiles.work]\n"
+    ));
+}
