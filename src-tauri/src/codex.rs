@@ -60,8 +60,9 @@ mod config_patch;
 #[path = "codex/orchestrator.rs"]
 mod orchestrator;
 pub use config_patch::{
-    active_slug, apply, current_root_model, multi_agent_enabled, owns_slug, published_slug,
-    refresh_native_catalog_if_changed, remove, set_multi_agent, BEGIN_MARK, END_MARK,
+    active_slug, apply, current_root_model, multi_agent_enabled, orphaned_block_recoverable,
+    owns_slug, published_slug, refresh_native_catalog_if_changed, remove, set_multi_agent,
+    BEGIN_MARK, END_MARK,
 };
 pub use orchestrator::sync_orchestrator_skill;
 
@@ -116,6 +117,13 @@ fn codex_home_guard() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether Codex's config.toml lost our END marker to an external rewrite in a
+/// way apply can repair. Cheap: one file read and a string strip, no CLI.
+pub fn managed_block_needs_repair() -> bool {
+    std::fs::read_to_string(codex_home().join("config.toml"))
+        .is_ok_and(|raw| orphaned_block_recoverable(&raw))
 }
 
 pub fn status(config: &AppConfig) -> CodexStatus {

@@ -1124,6 +1124,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn orphaned_codex_block_is_reapplied_when_the_integration_is_on() {
+        // This catches a regression where the Codex desktop app dropped our
+        // END marker while LoomRouter stayed open and the panel kept warning
+        // until the user pressed Apply by hand.
+        let config = AppConfig {
+            codex_integration: true,
+            port: 4242,
+            ..AppConfig::default()
+        };
+        let state = state_with_config(config);
+        let reapplied = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = reapplied.clone();
+
+        let repaired = state
+            .repair_orphaned_codex_block_with(
+                || true,
+                move |config, port| {
+                    assert_eq!(port, 4242);
+                    assert!(config.codex_integration);
+                    observed.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(repaired);
+        assert!(reapplied.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn an_intact_codex_block_is_left_alone() {
+        let state = state_with_config(AppConfig {
+            codex_integration: true,
+            ..AppConfig::default()
+        });
+        let repaired = state
+            .repair_orphaned_codex_block_with(
+                || false,
+                |_, _| -> anyhow::Result<()> { panic!("an intact block must not be rewritten") },
+            )
+            .await
+            .unwrap();
+        assert!(!repaired);
+    }
+
+    #[tokio::test]
+    async fn a_disabled_integration_never_repairs_or_reads_the_codex_config() {
+        let state = state_with_config(AppConfig::default());
+        let repaired = state
+            .repair_orphaned_codex_block_with(
+                || panic!("a disabled integration must not even inspect config.toml"),
+                |_, _| -> anyhow::Result<()> {
+                    panic!("a disabled integration must not be re-applied")
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!repaired);
+    }
+
+    #[tokio::test]
     async fn periodic_catalog_refresh_invalidates_picker_cache_when_models_change() {
         // This catches a regression where the background refresh writes a
         // newly released native model but the picker keeps serving an old
