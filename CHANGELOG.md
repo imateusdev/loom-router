@@ -2,6 +2,19 @@
 
 Written for the person installing the build. Internal churn is left out.
 
+## 0.2.22
+
+### Fixed
+
+- **The Codex integration repairs itself after the Codex app rewrites its
+  settings.** The Codex desktop app sometimes saves `config.toml` in a way
+  that drops the marker closing LoomRouter's block. The models kept working,
+  but the Codex Integration page showed an orange warning until you pressed
+  Apply. LoomRouter now puts the block back on its own, keeping every
+  setting the Codex app wrote, as soon as you open the page or within its
+  regular refresh. If the leftover marker has nothing of LoomRouter's behind
+  it, the warning stays and the file is left for you to check.
+
 ## 0.2.21
 
 ### Added
