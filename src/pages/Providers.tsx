@@ -618,7 +618,7 @@ function promptCacheSupport(provider: Provider): PromptCacheSupport {
   } catch {
     // An invalid custom URL is validated elsewhere; cache support stays conservative.
   }
-  if (host === 'openrouter.ai') return 'hybrid'
+  if (host === 'openrouter.ai' || host === 'api.trustedrouter.com') return 'hybrid'
   if (['api.deepseek.com', 'api.kimi.com', 'api.moonshot.ai', 'api.moonshot.cn', 'api.groq.com', 'api.z.ai', 'api.nodecode.ai', 'api.notholy.com'].includes(host)) return 'automatic'
   if (host === 'api.anthropic.com') return 'explicit_ttl'
   return 'unavailable'

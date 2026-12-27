@@ -50,6 +50,13 @@ pub fn apply_provider_auth(
     provider: &crate::providers::Provider,
     model_id: Option<&str>,
 ) -> reqwest::RequestBuilder {
+    // A fixed app name, so TrustedRouter can tell LoomRouter's traffic apart.
+    // Other providers can reject headers they do not know, so none gets it.
+    let req = if provider.id == crate::providers::TRUSTEDROUTER_PROVIDER_ID {
+        req.header("x-title", "LoomRouter")
+    } else {
+        req
+    };
     let Some(key) = provider.api_key.as_deref() else {
         return req;
     };

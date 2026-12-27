@@ -65,7 +65,7 @@ const fn md(id: &'static str, protocol: ProviderProtocol) -> PresetModel {
 }
 
 macro_rules! preset {
-    ($id:literal, $name:literal, $proto:expr, $family:expr, $url:literal, $cache:expr) => {
+    ($id:expr, $name:literal, $proto:expr, $family:expr, $url:literal, $cache:expr) => {
         Preset {
             id: $id,
             name: $name,
@@ -84,6 +84,10 @@ macro_rules! preset {
 /// (`claude auth status`), and model requests are served by spawning the
 /// real binary. See `claude_cli.rs`.
 pub const CLAUDE_CODE_PROVIDER_ID: &str = "claude-code";
+
+/// TrustedRouter reads an app title from `X-Title`; see
+/// `proxy/upstream.rs::apply_provider_auth`.
+pub const TRUSTEDROUTER_PROVIDER_ID: &str = "trustedrouter";
 
 /// Console Go (the OpenCode Go gateway) demands `x-opencode-session` on every
 /// routed request; see `proxy/upstream.rs::send_with_key` for the header
@@ -298,6 +302,21 @@ pub const PRESETS: &[Preset] = &[
         "https://api.notholy.com/v1",
         PromptCacheSupport::Automatic
     ),
+    // TrustedRouter: OpenAI-compatible multi-provider gateway. It takes OpenAI's
+    // reasoning_effort, so the family stays `OpenAi`. Caching follows OpenRouter's
+    // contract: automatic where the upstream caches prefixes, and `cache_control`
+    // on chat content parts for Claude models
+    // (https://trustedrouter.com/docs/prompt-caching?utm_source=loomrouter).
+    // Models are discovered on the public /v1/models, which carries
+    // `context_length`, so no seed list is needed.
+    preset!(
+        TRUSTEDROUTER_PROVIDER_ID,
+        "TrustedRouter",
+        ProviderProtocol::OpenAI,
+        ProviderFamily::OpenAi,
+        "https://api.trustedrouter.com/v1",
+        PromptCacheSupport::Hybrid
+    ),
     preset!(
         "anthropic",
         "Anthropic",
@@ -389,7 +408,7 @@ pub fn prompt_cache_support(provider: &Provider) -> PromptCacheSupport {
         .ok()
         .and_then(|url| url.host_str().map(|host| host.to_ascii_lowercase()));
     match documented_host.as_deref() {
-        Some("openrouter.ai") => PromptCacheSupport::Hybrid,
+        Some("openrouter.ai" | "api.trustedrouter.com") => PromptCacheSupport::Hybrid,
         Some(
             "api.deepseek.com" | "api.kimi.com" | "api.moonshot.ai" | "api.moonshot.cn"
             | "api.groq.com" | "api.z.ai" | "api.nodecode.ai" | "api.notholy.com",
@@ -520,6 +539,7 @@ mod tests {
             ("orcarouter", Unavailable),
             ("nodecode", Automatic),
             ("notholy", Automatic),
+            ("trustedrouter", Hybrid),
             ("anthropic", ExplicitTtl),
             ("opencode-zen", ExplicitTtl),
             ("opencode-go", ExplicitTtl),
@@ -549,6 +569,7 @@ mod tests {
             ("https://api.nodecode.ai/v1", Automatic),
             ("https://api.notholy.com/v1", Automatic),
             ("https://openrouter.ai/api/v1", Hybrid),
+            ("https://api.trustedrouter.com/v1", Hybrid),
         ] {
             let mut provider = Provider::from_preset(template);
             provider.id = "custom".into();
