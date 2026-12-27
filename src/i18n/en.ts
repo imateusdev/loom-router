@@ -375,6 +375,7 @@ const en = {
     providerHintOrcarouter: 'Multi-provider OpenAI-compatible gateway at provider cost; one key covers 200+ models.',
     providerHintNodecode: 'Zero-data-retention inference API for Cyber v1 with automatic prefix caching.',
     providerHintNotholy: 'Abliterated open-weight models (GLM, DeepSeek, Kimi, Qwen) with fewer refusals, billed per token with automatic prefix caching.',
+    providerHintTrustedrouter: 'Attested, encrypted gateway to models from many providers with one key.',
     providerKeyLink: 'Get an API key',
     providerKeyLinkFailed: 'The provider page could not be opened. You can keep setting up in this window.',
     providerAdvanced: 'Advanced: custom endpoint',

@@ -725,6 +725,53 @@ mod tests {
         }
     }
 
+    /// Trimmed from TrustedRouter's public `/v1/models`. The app title goes to
+    /// TrustedRouter only: another provider may reject a header it does not know.
+    #[tokio::test]
+    async fn trustedrouter_discovery_reads_context_windows_and_sends_the_app_title() {
+        let titles = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = titles.clone();
+        let app = axum::Router::new().route(
+            "/v1/models",
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                let title = headers
+                    .get("x-title")
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_string);
+                seen.lock().unwrap_or_else(|e| e.into_inner()).push(title);
+                async {
+                    axum::Json(json!({"data": [
+                        {
+                            "id": "deepseek/deepseek-v4-flash",
+                            "name": "DeepSeek: DeepSeek V4 Flash 0423",
+                            "context_length": 1_048_576,
+                            "top_provider": {"context_length": 1_048_576, "max_completion_tokens": 393_216},
+                            "trustedrouter": {"attested_gateway": true}
+                        }
+                    ]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let models = list_models_detailed(&probe_provider("trustedrouter", &url))
+            .await
+            .unwrap();
+        assert_eq!(
+            models,
+            vec![("deepseek/deepseek-v4-flash".to_string(), Some(1_048_576))]
+        );
+        list_models_detailed(&probe_provider("openrouter", &url))
+            .await
+            .unwrap();
+        assert_eq!(
+            *titles.lock().unwrap_or_else(|e| e.into_inner()),
+            vec![Some("LoomRouter".to_string()), None]
+        );
+    }
+
     /// Records the session header of every probe attempt, and answers the way
     /// Console Go does: Chat Completions succeeds, the other two dialects do
     /// not, so a passing probe has to come from the one that answered 200.

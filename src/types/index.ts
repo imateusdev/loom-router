@@ -314,6 +314,7 @@ export const PRESETS: ProviderPreset[] = [
   { id: 'orcarouter', name: 'OrcaRouter', protocol: 'openai', base_url: 'https://api.orcarouter.ai/v1', promptCacheSupport: 'unavailable' },
   { id: 'nodecode', name: 'Nodecode', protocol: 'openai', base_url: 'https://api.nodecode.ai/v1', promptCacheSupport: 'automatic' },
   { id: 'notholy', name: 'NotHoly', protocol: 'openai', base_url: 'https://api.notholy.com/v1', promptCacheSupport: 'automatic' },
+  { id: 'trustedrouter', name: 'TrustedRouter', protocol: 'openai', base_url: 'https://api.trustedrouter.com/v1', promptCacheSupport: 'hybrid' },
   { id: 'anthropic', name: 'Anthropic', protocol: 'anthropic', base_url: 'https://api.anthropic.com/v1', promptCacheSupport: 'explicit_ttl' },
   // One gateway per subscription, three dialects behind each - so the
   // dialect travels with the model, not with the provider.

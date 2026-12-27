@@ -163,6 +163,17 @@ describe('provider tabs', () => {
     expect(screen.queryByRole('combobox', { name: 'Prompt cache' })).not.toBeInTheDocument()
   })
 
+  it('offers explicit cache lifetimes for TrustedRouter', async () => {
+    const user = userEvent.setup()
+    await renderKeyedProvider(keyedProvider({ id: 'trustedrouter', name: 'TrustedRouter' }))
+
+    await user.click(await screen.findByTitle('More actions'))
+    await user.click(screen.getByRole('button', { name: /^edit$/i }))
+    await user.click(await screen.findByRole('combobox', { name: 'Prompt cache' }))
+
+    expect(screen.getByRole('option', { name: '1 hour' })).toBeVisible()
+  })
+
   it('migrates legacy OpenRouter off mode to provider-managed caching', async () => {
     apiMocks.saveProvider.mockClear()
     const provider = keyedProvider({ id: 'openrouter', name: 'OpenRouter', prompt_cache: 'off' })

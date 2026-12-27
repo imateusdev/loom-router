@@ -57,6 +57,7 @@ const KEY_URLS: Record<string, string> = {
   orcarouter: 'https://www.orcarouter.ai/register',
   nodecode: 'https://nodecode.ai/account/keys',
   notholy: 'https://notholy.com/en/console/api-keys',
+  trustedrouter: 'https://trustedrouter.com/console/api-keys?utm_source=loomrouter',
 }
 
 type OnboardingKey = keyof Strings['onboarding']
@@ -78,6 +79,7 @@ const PRESET_HINTS: Record<string, OnboardingKey> = {
   orcarouter: 'providerHintOrcarouter',
   nodecode: 'providerHintNodecode',
   notholy: 'providerHintNotholy',
+  trustedrouter: 'providerHintTrustedrouter',
 }
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
